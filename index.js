@@ -1,5 +1,5 @@
 /*
- *  LoreBook Creator v1.15.0 — SillyTavern Extension
+ *  LoreBook Creator v1.16.0 — SillyTavern Extension
  *  Create World Info / LoreBook entries via LLM with simple & advanced modes.
  *  Full translation support via Chat Translation extension.
  *  Template loading, era/type/scale parameters, per-field LLM generation,
@@ -16,6 +16,8 @@
  *       and batched per-pair LLM merging that scales to large books.
  *  Added: LLM Edit (plain-language edits with before/after diff review),
  *       Build lorebook from lore, Auto-categorize, parent entries, blank entry.
+ *  Added v1.16: openMerge bridge — sibling extensions (Lore Atlas, Character
+ *       Library) can open the Merge Workspace with two ST worlds pre-loaded.
  */
 
 /* ══════════════════════════════════════
@@ -4404,13 +4406,49 @@ async function lbcOpenWorld(p) {
     }
 }
 
+/* Open the Merge Workspace with existing ST worlds pre-loaded into slots
+   A / B — the entry point sibling extensions (Lore Atlas, Character
+   Library) use for their "pick two books → merge" flow. Accepts
+   { worldA, worldB } (either may be omitted — that slot stays empty
+   for manual pick). The merge result lands in the editor as usual. */
+async function lbcOpenMergeWorlds(p) {
+    var names = {
+        A: (p && (p.worldA || p.a)) || '',
+        B: (p && (p.worldB || p.b)) || '',
+    };
+    togglePanel(true);
+    lbcShowMergeModal();
+    var slots = ['A', 'B'];
+    for (var s = 0; s < slots.length; s++) {
+        var slot = slots[s], name = names[slot];
+        if (!name) continue;
+        try {
+            lbcMGStatus(T('mergeParsing') + ' "' + name + '"...');
+            var json = await lbcFetchWorld(name);
+            if (!lbcMG || !document.getElementById('lbc-mg-modal')) return;  // closed while loading
+            var entries = parseLorebookEntries(json);
+            if (!entries.length) { lbcMGStatus('"' + name + '": ' + T('noEntriesInFile'), true); continue; }
+            lbcMG[slot] = { name: name, entries: entries, isCurrent: false };
+        } catch (e) {
+            E('openMerge:', e);
+            if (!lbcMG || !document.getElementById('lbc-mg-modal')) return;
+            lbcMGStatus(e.message, true);
+        }
+    }
+    if (!lbcMG || !document.getElementById('lbc-mg-modal')) return;
+    if (lbcMG.A && lbcMG.B) lbcMGComputePairs();
+    lbcMGRender();
+}
+
 function exposeLBCApi() {
     window.LorebookCreator = {
-        version: '1.12.0',
+        version: '1.16.0',
         open: function () { togglePanel(true); },
         close: function () { togglePanel(false); },
         openWorld: lbcOpenWorld,
         load: lbcOpenWorld,
+        openMerge: lbcOpenMergeWorlds,
+        mergeWorlds: function (a, b) { return lbcOpenMergeWorlds({ worldA: a, worldB: b }); },
         createFromLore: function (p) { togglePanel(true); lbcShowFromLoreModal(p || {}); },
         getData: function () { return lbcData; },
     };
